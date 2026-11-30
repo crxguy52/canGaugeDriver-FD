@@ -26,5 +26,7 @@ if __name__ == '__main__':
                     continue
                 if printDebug:
                     logging.info(message)
-                bus.send(message)
-      
+                try:
+                    bus.send(message)
+                except Exception as e:
+                    print(e)
