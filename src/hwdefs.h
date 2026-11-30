@@ -18,6 +18,12 @@
 #define ID_ENGINE_GENERAL_STATUS_4    1217  // Contains eng_coolant_temp. Transmitted at 2hz
 #define ID_ENGINE_GENERAL_STATUS_5    1233  // Contains eng_oil_pressure. Transmitted at 2hz
 
+// Minimum data length of each RX message: one past the highest byte its decoder reads (can.cpp)
+#define LEN_ENGINE_GENERAL_STATUS_1     3
+#define LEN_VEHICLE_SPEED_AND_DISTANCE  2
+#define LEN_ENGINE_GENERAL_STATUS_4     3
+#define LEN_ENGINE_GENERAL_STATUS_5     7
+
 // TX CAN message IDs
 #define ID_GAUGEDRIVER      0x780   // gaugedriver_status, see dbc/gaugeDriver.dbc
 #define DLC_GAUGEDRIVER     4
@@ -72,8 +78,10 @@
 
 // Pin assignments
 #define SPI_CS_PIN          17 
-#define MCP_PIN_INT         7   // MCP2515 INT, Port E6. Low while an RX buffer holds a frame
-#define MCP_NUM_RX_BUFFERS  2   // MCP2515 has RXB0 and RXB1
+#define MCP_PIN_INT         7   // MCP2517FD INT, Port E6. Low while the RX FIFO is not empty. Unused (RX is polled over SPI)
+
+// CAN RX filter mask: all 11 bits of a standard ID must match
+#define CAN_STD_ID_MASK     0x7FF
 
 #define PIN_AC_REQ          0
 #define PIN_CEL_IN          1

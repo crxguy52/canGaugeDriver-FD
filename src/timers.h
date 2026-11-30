@@ -7,6 +7,16 @@
 #define FREQ_1HZ 			1 	   // How often to send the slow BCM (AC) messages
 #define WARN_BLINK_HZ       4      // When there's a warning, blink a light this fast
 
+// CAN RX frames read per main tick. Bounds the tick body (each frame is a few SPI
+// transactions); leftovers wait in the MCP2517FD RX FIFO for the next tick.
+// CAN_RX_MAX_FRAMES_PER_TICK * MAIN_INT_FREQ_HZ must stay well above the filtered RX frame rate.
+#define CAN_RX_MAX_FRAMES_PER_TICK  4
+
+// CAN start-up timing, used in setup() before Timer0 is taken over (delay() still works)
+#define CAN_INIT_RETRY_MS     100   // Wait between can_init() attempts
+#define CAN_MODE_POLL_MS      10    // Wait between operating-mode reads
+#define CAN_MODE_POLL_TRIES   10    // Mode reads before can_init() gives up
+
 #define TIMER1_PRESCALER    64      // Timer1 is a 16-bit counter
 
 // Timer4: software-routed PWM for the fuel gauge. Matches analogWrite's frequency
@@ -25,7 +35,6 @@
 #define COUNT_INTVL_1HZ       (MAIN_INT_FREQ_HZ / FREQ_1HZ)
 #define TIMER1_FREQ           (F_CPU / TIMER1_PRESCALER)
 #define TIMER1_COMPARE_VALUE  100       // Initialize fast so it updates quickly
-#define TIMER1_US_PER_COUNT   (1e6 * TIMER1_PRESCALER / F_CPU)   // TCNT1 resolution, used to time the main loop in DEBUG
 #define WARN_BLINK_COUNTS     (TIMER1_FREQ / (2*WARN_BLINK_HZ))
 
 #if WARN_BLINK_COUNTS > 0xFFFF
@@ -67,9 +76,6 @@
 void timer0_init(void);
 
 void timer1_init(void);
-
-// Read the free-running Timer1 counter (TIMER1_US_PER_COUNT per count), interrupt-safe
-uint16_t timer1_now(void);
 
 // Configure timer4 as a fast-PWM timebase with no output pins connected
 void timer4_init(void);

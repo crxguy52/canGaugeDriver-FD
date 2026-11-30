@@ -1,6 +1,6 @@
 ---
 name: can-rx-drops-and-fd-port
-description: Why oil-pressure frames were dropped on the MCP2515, the interim fix, and what to carry into the imminent CANBed FD (MCP2517FD) port
+description: Why oil-pressure frames were dropped on the MCP2515, and the status of the CANBed FD (MCP2517FD) port
 metadata:
   type: project
 ---
@@ -27,3 +27,13 @@ on the MCP2515 would be thrown away.
 - Drain the FIFO until empty each call; check whether the chosen library reads only one frame per call.
 - Replace checkClearRxOverflow() with the 2517 FIFO overflow flags.
 - Check on the FD schematic which pin INT goes to.
+
+**Port status (2026-11-29):** done in code and compiles (Leonardo FQBN, release/DEBUG/DEBUG+AC).
+- The user chose tick-only RX: poll_can, INT gating and the gap instrumentation were removed. service_can_rx
+  reads at most CAN_RX_MAX_FRAMES_PER_TICK (4) frames per 250 Hz tick from the 16-deep FIFO.
+- The vendored Longan_CANFD has local patches (listed in CLAUDE.md). The user approved editing it.
+- Not yet verified on hardware:
+  - the 20 MHz clock assumption (a wrong clock means a wrong bitrate, so no RX at all)
+  - per-frame read time (estimated ~150 us; scope the CPU_LED_MAINLOOP width)
+  - rx ovr staying 0 during replay / in the car
+  - 0x780 going out as a classic frame

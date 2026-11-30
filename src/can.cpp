@@ -26,86 +26,79 @@ static void decodeEngGenStat5(const unsigned char *buf, EngineData *engData){
     engData->cel_on    = (buf[6] & 0x4) >> 2;
 }
 
-void service_can_rx(MCP_CAN &can, EngineData *engData, bool gate_on_int_pin){
-    // Read every frame waiting in the MCP2515 and decode it into engData.
-    // Called on every pass of loop(), not just on the main tick: the MCP2515 has only
-    // two RX buffers and the ECM sends some frames back to back, so a frame that isn't
-    // read before the next one for the same buffer arrives is dropped.
-    // MCP_PIN_INT is low while any RX buffer is full (only RX0IF/RX1IF are enabled in
-    // CANINTE), so the common case of no frame waiting costs a pin read, not an SPI transfer.
-    // With gate_on_int_pin false, skip the pin and ask over SPI: a backup in case the
-    // pin is broken or stuck high.
-    // Bounded to the number of RX buffers so a stuck-low INT pin can't hang the loop.
-    unsigned char len;
-    unsigned char buf[MAX_CHAR_IN_MESSAGE];
-
-    for(uint8_t i = 0; i < MCP_NUM_RX_BUFFERS; i++){
-        if(gate_on_int_pin && (digitalRead(MCP_PIN_INT) != LOW)){
-            break;
+static bool can_wait_for_mode(mcp2518fd &can, byte mode){
+    // Mode changes wait for the bus to go idle, so poll for a while
+    for(uint8_t i = 0; i < CAN_MODE_POLL_TRIES; i++){
+        if(can.getMode() == mode){
+            return true;
         }
+        delay(CAN_MODE_POLL_MS);
+    }
+    return false;
+}
+
+bool can_init(mcp2518fd &can){
+    // Call from setup(), before timer0_init(): uses delay().
+    // begin() always returns CAN_OK, so success is judged by the chip reaching Normal
+    // CAN 2.0 mode. A dead or unpowered chip reads back as 0x00 or 0xFF, which decode to
+    // other modes.
+    can.begin(CAN20_500KBPS);
+
+    // The MCP2517FD has 32 filter/mask pairs. begin() disables all but filter 0, which
+    // it leaves accepting every frame. Each filter here matches one standard ID exactly,
+    // and all of them feed the single RX FIFO (MCP2518FD_RX_FIFO_DEPTH frames deep).
+    // To add an RX message, add a filter here and a case in handle_received_message().
+    // init_Filt_Mask() drops to configuration mode and requests the old mode back.
+    can.init_Filt_Mask(0, 0, ID_ENGINE_GENERAL_STATUS_1,    CAN_STD_ID_MASK);
+    can.init_Filt_Mask(1, 0, ID_VEHICLE_SPEED_AND_DISTANCE, CAN_STD_ID_MASK);
+    can.init_Filt_Mask(2, 0, ID_ENGINE_GENERAL_STATUS_4,    CAN_STD_ID_MASK);
+    can.init_Filt_Mask(3, 0, ID_ENGINE_GENERAL_STATUS_5,    CAN_STD_ID_MASK);
+
+    return can_wait_for_mode(can, CAN_CLASSIC_MODE);
+}
+
+void service_can_rx(mcp2518fd &can, EngineData *engData, uint8_t max_frames){
+    // Read frames from the MCP2517FD RX FIFO and decode them into engData.
+    // The FIFO holds MCP2518FD_RX_FIFO_DEPTH frames, so reading once per main tick is enough.
+    // max_frames bounds the time spent here; frames left over are read next tick.
+    // readMsgBuf() returns CAN_NOMSG once the FIFO is empty (local lib patch).
+    unsigned char len;
+    unsigned char buf[CAN20_MAX_DATA_BYTES];
+
+    for(uint8_t i = 0; i < max_frames; i++){
         if(can.readMsgBuf(&len, buf) != CAN_OK){
             break;
         }
-        handle_received_message(can.getCanId(), buf, engData);
+        if(can.isRemoteRequest()){
+            continue;   // Remote frames carry no data
+        }
+        handle_received_message(can.getCanId(), buf, len, engData);
     }
-}
-
-// Gap tracking for poll_can(). The MCP2515 only buffers two frames, so the time
-// between calls must stay shorter than the gap between back-to-back frames from the ECM.
-static uint16_t t_last_poll       = 0;   // TCNT1 at the previous poll_can() call
-static uint16_t gap_max_counts    = 0;   // Longest gap seen since the last get/reset
-static bool     gap_skip          = 1;   // t_last_poll isn't valid until the first call
-static uint16_t t_pause_start     = 0;   // TCNT1 when can_rx_gap_pause() was called
-
-void poll_can(MCP_CAN &can, EngineData *engData){
-    uint16_t t_now = timer1_now();
-    if(!gap_skip){
-        uint16_t gap = t_now - t_last_poll;   // Unsigned subtraction handles TCNT1 wrap
-        if(gap > gap_max_counts){ gap_max_counts = gap; }
-    }
-    gap_skip = 0;
-    t_last_poll = t_now;
-
-    service_can_rx(can, engData, CAN_RX_GATE_ON_INT_PIN);
-}
-
-uint16_t can_rx_gap_max_get_reset(void){
-    uint16_t m = gap_max_counts;
-    gap_max_counts = 0;
-    return m;
-}
-
-void can_rx_gap_pause(void){
-    t_pause_start = timer1_now();
-}
-
-void can_rx_gap_resume(void){
-    // Shift the gap in progress forward by the paused time; the rest of the tick still counts.
-    // Breaks if the pause is longer than one TCNT1 wrap.
-    t_last_poll += timer1_now() - t_pause_start;
 }
 
 void handle_received_message(
     const unsigned long canId,
     const unsigned char *buf,
+    const unsigned char len,
     EngineData *engData){
  
-      // Decode the correct message
+      // Decode the correct message. Frames too short for the bytes a decoder reads are
+      // skipped, so a malformed frame can't decode stale buffer contents.
       switch(canId){
         case ID_ENGINE_GENERAL_STATUS_1:     
-            decodeGenStatus1(buf, engData);
+            if(len >= LEN_ENGINE_GENERAL_STATUS_1){ decodeGenStatus1(buf, engData); }
             break;
 
         case ID_VEHICLE_SPEED_AND_DISTANCE:
-            decodeVehicleSpeedAndDistance(buf, engData);
+            if(len >= LEN_VEHICLE_SPEED_AND_DISTANCE){ decodeVehicleSpeedAndDistance(buf, engData); }
             break;
 
         case ID_ENGINE_GENERAL_STATUS_4:
-            decodeEngGenStat4(buf, engData);
+            if(len >= LEN_ENGINE_GENERAL_STATUS_4){ decodeEngGenStat4(buf, engData); }
             break;
 
         case ID_ENGINE_GENERAL_STATUS_5: 
-            decodeEngGenStat5(buf, engData);
+            if(len >= LEN_ENGINE_GENERAL_STATUS_5){ decodeEngGenStat5(buf, engData); }
             break;
 
         }   
@@ -122,7 +115,7 @@ static uint8_t scale_to_u8(float value, float scale){
     return (uint8_t)counts;
 }
 
-void send_gaugedriver_status(MCP_CAN &can, const EngineData *engData){
+void send_gaugedriver_status(mcp2518fd &can, const EngineData *engData){
     // Pack and transmit gaugedriver_status. Layout must match dbc/gaugeDriver.dbc
     //   byte 0: v_bus     (GD_SCALE_V_BUS)
     //   byte 1: fuel_gal  (GD_SCALE_FUEL_GAL)
@@ -140,7 +133,7 @@ void send_gaugedriver_status(MCP_CAN &can, const EngineData *engData){
 
 
 #ifdef AC_COMPRESSOR_ENABLE
-void send_platform_gen_status(MCP_CAN &can, const EngineData *engData){
+void send_platform_gen_status(mcp2518fd &can, const EngineData *engData){
     // Pack and transmit platform_general_status (0x1F1). Impersonates the BCM so the
     // ECM will run the AC compressor. Unlisted signals are sent as 0, same as
     // test_scripts/ac_compressor_cycle.py.
@@ -158,7 +151,7 @@ void send_platform_gen_status(MCP_CAN &can, const EngineData *engData){
     can.sendMsgBuf(ID_PLATFORM_GEN_STATUS, 0, 0, DLC_PLATFORM_GEN_STATUS, txBuf);
 }
 
-void send_platform_cfg_data(MCP_CAN &can){
+void send_platform_cfg_data(mcp2518fd &can){
     // Pack and transmit platform_configuration_data (0x4E9). Only the compressor type
     // is set. Unlisted signals are sent as 0, same as the Python reference.
     unsigned char txBuf[DLC_PLATFORM_CFG_DATA] = {0};
