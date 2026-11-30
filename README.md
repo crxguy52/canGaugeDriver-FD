@@ -2,7 +2,7 @@
 
 Arduino firmware for an engine-swapped NB Miata. It reads HS-GMLAN from a GM ECM and drives the stock instrument cluster.
 
-It was developed on an LFX V6 with an E92 ECM. It runs on a [CANBed FD](https://www.seeedstudio.com/CANBed-FD-Arduino-CAN-FD-Development-Kit-p-4724.html) (ATmega32U4 + MCP2517FD), paired with the [baseboard](https://github.com/crxguy52/canGagueDriver-baseBoard), which level-shifts the cluster and car signals between 12 V and 5 V.
+It was developed on an LFX V6 with an E92 ECM. It runs on a [CANBed FD](https://longan-labs.cc/products/1030009) (ATmega32U4 + MCP2517FD), paired with the [baseboard](https://github.com/crxguy52/canGaugeDriver-baseBoard), which level-shifts the cluster and car signals between 12 V and 5 V.
 
 ```
  GM ECM ──HS-GMLAN 500k──► CANBed FD ──5 V──► baseboard ──12 V──► NB cluster
