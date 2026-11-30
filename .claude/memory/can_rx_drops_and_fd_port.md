@@ -32,8 +32,9 @@ on the MCP2515 would be thrown away.
 - The user chose tick-only RX: poll_can, INT gating and the gap instrumentation were removed. service_can_rx
   reads at most CAN_RX_MAX_FRAMES_PER_TICK (4) frames per 250 Hz tick from the 16-deep FIFO.
 - The vendored Longan_CANFD has local patches (listed in CLAUDE.md). The user approved editing it.
-- Not yet verified on hardware:
-  - the 20 MHz clock assumption (a wrong clock means a wrong bitrate, so no RX at all)
-  - per-frame read time (estimated ~150 us; scope the CPU_LED_MAINLOOP width)
-  - rx ovr staying 0 during replay / in the car
-  - 0x780 going out as a classic frame
+- Bench replay (2026-11-29, DEBUG build, a few minutes of BLF replay):
+  - RX works, so the 20 MHz clock assumption is confirmed
+  - rx ovr stayed 0
+  - CPU_LED_MAINLOOP duty: 16.4% average (~0.66 ms per 4 ms tick), 43% max (~1.7 ms, likely the 10 Hz DEBUG print tick)
+- pyCANdash on the Pi (same day): 0x780 and the decoded values check out. The user considers the port done.
+- Not yet done: release-build tick width and a longer in-car run.
